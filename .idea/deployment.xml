@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="PublishConfigData" autoUpload="On explicit save action" serverName="Gerr" autoUploadExternalChanges="true">
+    <serverData>
+      <paths name="Gerr">
+        <serverdata>
+          <mappings>
+            <mapping deploy="/" local="$PROJECT_DIR$" web="https://gerarddarel.ro/" />
+          </mappings>
+          <excludedPaths>
+            <excludedPath path="/.well-known" />
+            <excludedPath path="/wp-includes" />
+            <excludedPath path="/wp-content/plugins/curiero-plugin" />
+            <excludedPath path="/wp-content/duplicator-backups" />
+            <excludedPath path="/wp-content/uploads" />
+            <excludedPath path="/wp-content/plugins/duplicator-pro" />
+            <excludedPath path="/wp-content/themes" />
+            <excludedPath path="/wp-content/upgrade" />
+          </excludedPaths>
+        </serverdata>
+      </paths>
+    </serverData>
+    <option name="myAutoUpload" value="ON_EXPLICIT_SAVE" />
+  </component>
+</project>
