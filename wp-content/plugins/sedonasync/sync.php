@@ -13,7 +13,7 @@ $time_start = microtime(true);
  * However, the dangerous code has been removed, and the file is now safe to use.
  */
 
-$apiUrl = 'http://5.2.132.166/:8005/sedonaretail/api/';
+$apiUrl = 'http://5.2.132.166:8005/sedonaretail/api/';
 $user = 'sedona';
 $pass = 'admin';
 
@@ -23,20 +23,25 @@ $pass = 'admin';
 function getSedonaStockProducts() {
     global $apiUrl, $user, $pass;
 
-    $url = $apiUrl.'produse/stoc/get/v1';
+    $url = $apiUrl.'produse/stoc/get/';
+
+    $data = [
+        "key" => "code"
+    ];
 
     $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array('Content-Type: application/json'));
+    curl_setopt($ch, CURLOPT_HTTPHEADER, array('Content-Type: application/json', 'accept: application/json'));
     curl_setopt($ch, CURLOPT_USERPWD, $user.':'.$pass);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_POST, 1);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(new stdClass()));
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     $return = curl_exec($ch);
     $curlError = curl_error($ch);
     curl_close($ch);
 
     if ($return === false) {
+        echo 'CURL ERROR: '.$curlError;
         return null;
     }
 
@@ -44,16 +49,111 @@ function getSedonaStockProducts() {
 }
 
 /**
- * Syncs WooCommerce stock from Sedona, matching products by SKU.
- * Currently only dumps the incoming Sedona products for verification.
+ * Syncs WooCommerce stock from Sedona, matching products by SKU (code).
+ * Negative unit values are clamped to 0.
  */
 function syncWooStockFromSedona() {
     $sedonaProducts = getSedonaStockProducts();
 
-    var_dump($sedonaProducts);
+    if (!$sedonaProducts || empty($sedonaProducts->result)) {
+        echo 'No stock data received from Sedona.';
+        return;
+    }
+
+    $rows = [];
+    $notFound = 0;
+
+    foreach ($sedonaProducts->result as $item) {
+
+
+        $sku = $item->code;
+
+        if ($sku === '') {
+            continue;
+        }
+
+        $product_id = wc_get_product_id_by_sku($sku);
+
+        if (!$product_id) {
+            $notFound++;
+            continue;
+        }
+
+        // wc_get_product_id_by_sku can match trashed/draft posts or variations —
+        // only touch real, published, top-level WooCommerce products.
+        if (get_post_type($product_id) !== 'product' || get_post_status($product_id) !== 'publish') {
+            $notFound++;
+            continue;
+        }
+
+        $product = wc_get_product($product_id);
+
+        if (!$product) {
+            $notFound++;
+            continue;
+        }
+
+        $oldQty = $product->get_stock_quantity();
+        $newQty = max(0, (int) $item->units);
+        $manageStockBefore = $product->get_manage_stock() ? 'yes' : 'no';
+
+        if (!$product->get_manage_stock()) {
+            $product->set_manage_stock(true);
+        }
+
+        $product->set_stock_quantity($newQty);
+        $product->set_stock_status($newQty > 0 ? 'instock' : 'outofstock');
+        $saveResult = $product->save();
+
+        // bypass any object cache to confirm what's actually in the DB
+        wp_cache_delete($product_id, 'posts');
+        wp_cache_delete($product_id, 'post_meta');
+        $dbStock = get_post_meta($product_id, '_stock', true);
+        $dbManageStock = get_post_meta($product_id, '_manage_stock', true);
+
+        $rows[] = [
+            'sku' => $sku,
+            'product_id' => $product_id,
+            'name' => $product->get_name(),
+            'old' => $oldQty,
+            'new' => $newQty,
+            'manage_stock_before' => $manageStockBefore,
+            'save_result' => var_export($saveResult, true),
+            'db_stock' => $dbStock,
+            'db_manage_stock' => $dbManageStock,
+        ];
+    }
+
+    echo '<style>
+        table.sedona-sync { border-collapse: collapse; font-family: Arial, sans-serif; font-size: 14px; }
+        table.sedona-sync th, table.sedona-sync td { border: 1px solid #ccc; padding: 6px 12px; text-align: left; }
+        table.sedona-sync th { background: #f2f2f2; }
+        table.sedona-sync tr:nth-child(even) { background: #fafafa; }
+    </style>';
+
+    echo '<table class="sedona-sync">';
+    echo '<tr><th>SKU (code)</th><th>Product ID</th><th>Name</th><th>Old Stock</th><th>New Stock</th><th>Manage Stock (before)</th><th>save() result</th><th>DB _stock (after)</th><th>DB _manage_stock (after)</th></tr>';
+
+    foreach ($rows as $row) {
+        echo '<tr>';
+        echo '<td>'.$row['sku'].'</td>';
+        echo '<td>'.$row['product_id'].'</td>';
+        echo '<td>'.htmlspecialchars($row['name']).'</td>';
+        echo '<td>'.$row['old'].'</td>';
+        echo '<td>'.$row['new'].'</td>';
+        echo '<td>'.$row['manage_stock_before'].'</td>';
+        echo '<td>'.htmlspecialchars($row['save_result']).'</td>';
+        echo '<td>'.htmlspecialchars($row['db_stock']).'</td>';
+        echo '<td>'.htmlspecialchars($row['db_manage_stock']).'</td>';
+        echo '</tr>';
+    }
+
+    echo '</table>';
+
+    echo '<br><b>Updated:</b> '.count($rows).', <b>Not found in WooCommerce:</b> '.$notFound;
 }
 
-syncWooStockFromSedona();
+syncWooStockFromSedona(19);
 
 $time_end = microtime(true);
 $execution_time = ($time_end - $time_start)/60;
