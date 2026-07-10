@@ -19,7 +19,7 @@ add_action( 'woocommerce_thankyou', 'finalFunction' );
 
 
 //$apiUrl = 'http://82.77.100.64/sedonaretail/api/';
-$apiUrl = 'http://5.2.132.166:8005/sedonaretail/api/';
+$apiUrl = 'http://5.2.132.166/:8005/sedonaretail/api/';
 $user = 'sedona';
 $pass = 'admin';
 
@@ -115,6 +115,7 @@ function connection_test() {
 
     global $apiUrl;
     global $user;
+
     global $pass;
     $website =   $apiUrl.'utilizatori/get';
     $ch = curl_init($website);
