@@ -26,7 +26,9 @@ function getSedonaStockProducts() {
     $url = $apiUrl.'produse/stoc/get/';
 
     $data = [
-        "key" => "code"
+        "key" => "code",
+        "cumulat" => false,
+        "administration_id" => "1"
     ];
 
     $ch = curl_init($url);
@@ -79,9 +81,11 @@ function syncWooStockFromSedona() {
             continue;
         }
 
-        // wc_get_product_id_by_sku can match trashed/draft posts or variations —
-        // only touch real, published, top-level WooCommerce products.
-        if (get_post_type($product_id) !== 'product' || get_post_status($product_id) !== 'publish') {
+        // wc_get_product_id_by_sku can match trashed/draft posts, simple products,
+        // or product variations — only skip trashed/draft, but allow variations
+        // so SKUs set on a variation are matched and updated too.
+        $postType = get_post_type($product_id);
+        if (!in_array($postType, ['product', 'product_variation'], true) || get_post_status($product_id) !== 'publish') {
             $notFound++;
             continue;
         }
@@ -117,7 +121,7 @@ function syncWooStockFromSedona() {
             'name' => $product->get_name(),
             'old' => $oldQty,
             'new' => $newQty,
-            'manage_stock_before' => $manageStockBefore,
+            'manage_stock_before' => $manageStockBefore, 
             'save_result' => var_export($saveResult, true),
             'db_stock' => $dbStock,
             'db_manage_stock' => $dbManageStock,
