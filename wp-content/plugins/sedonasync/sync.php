@@ -100,13 +100,15 @@ function syncWooStockFromSedona() {
         $oldQty = $product->get_stock_quantity();
         $newQty = max(0, (int) $item->units);
         $manageStockBefore = $product->get_manage_stock() ? 'yes' : 'no';
+        $oldStatus = $product->get_stock_status();
+        $newStatus = $newQty > 0 ? 'instock' : 'outofstock';
 
         if (!$product->get_manage_stock()) {
             $product->set_manage_stock(true);
         }
 
         $product->set_stock_quantity($newQty);
-        $product->set_stock_status($newQty > 0 ? 'instock' : 'outofstock');
+        $product->set_stock_status($newStatus);
         $saveResult = $product->save();
 
         // bypass any object cache to confirm what's actually in the DB
@@ -121,25 +123,73 @@ function syncWooStockFromSedona() {
             'name' => $product->get_name(),
             'old' => $oldQty,
             'new' => $newQty,
-            'manage_stock_before' => $manageStockBefore, 
+            'manage_stock_before' => $manageStockBefore,
+            'old_status' => $oldStatus,
+            'new_status' => $newStatus,
             'save_result' => var_export($saveResult, true),
             'db_stock' => $dbStock,
             'db_manage_stock' => $dbManageStock,
+            'changed' => $oldQty === null
+                || (int) $oldQty !== $newQty
+                || $manageStockBefore === 'no'
+                || $oldStatus !== $newStatus,
         ];
     }
+
+    $changedRows = array_filter($rows, function ($row) {
+        return $row['changed'];
+    });
 
     echo '<style>
         table.sedona-sync { border-collapse: collapse; font-family: Arial, sans-serif; font-size: 14px; }
         table.sedona-sync th, table.sedona-sync td { border: 1px solid #ccc; padding: 6px 12px; text-align: left; }
         table.sedona-sync th { background: #f2f2f2; }
         table.sedona-sync tr:nth-child(even) { background: #fafafa; }
+        .stock-up { color: #0a7c2f; font-weight: bold; }
+        .stock-down { color: #b3261e; font-weight: bold; }
+        table.sedona-sync tr.row-changed, table.sedona-sync tr.row-changed:nth-child(even) { background: #fff4c2; }
     </style>';
+
+    echo '<h2>Modificari ('.count($changedRows).')</h2>';
+
+    if (empty($changedRows)) {
+        echo '<p>Nicio modificare de stoc.</p>';
+    } else {
+        echo '<table class="sedona-sync">';
+        echo '<tr><th>SKU (code)</th><th>Product ID</th><th>Name</th><th>Old Stock</th><th>New Stock</th><th>Diferenta</th><th>Status</th><th>Manage Stock</th></tr>';
+
+        foreach ($changedRows as $row) {
+            $oldQtyText = $row['old'] === null ? '-' : $row['old'];
+            $diff = $row['new'] - (int) $row['old'];
+            $diffClass = $diff > 0 ? 'stock-up' : ($diff < 0 ? 'stock-down' : '');
+            $diffText = $diff > 0 ? '+'.$diff : (string) $diff;
+            $statusText = $row['old_status'] === $row['new_status']
+                ? $row['new_status']
+                : $row['old_status'].' &rarr; '.$row['new_status'];
+            $manageText = $row['manage_stock_before'] === 'no' ? 'no &rarr; yes' : 'yes';
+
+            echo '<tr>';
+            echo '<td>'.htmlspecialchars($row['sku']).'</td>';
+            echo '<td>'.$row['product_id'].'</td>';
+            echo '<td>'.htmlspecialchars($row['name']).'</td>';
+            echo '<td>'.$oldQtyText.'</td>';
+            echo '<td>'.$row['new'].'</td>';
+            echo '<td class="'.$diffClass.'">'.$diffText.'</td>';
+            echo '<td>'.$statusText.'</td>';
+            echo '<td>'.$manageText.'</td>';
+            echo '</tr>';
+        }
+
+        echo '</table>';
+    }
+
+    echo '<h2>Toate produsele procesate ('.count($rows).')</h2>';
 
     echo '<table class="sedona-sync">';
     echo '<tr><th>SKU (code)</th><th>Product ID</th><th>Name</th><th>Old Stock</th><th>New Stock</th><th>Manage Stock (before)</th><th>save() result</th><th>DB _stock (after)</th><th>DB _manage_stock (after)</th></tr>';
 
     foreach ($rows as $row) {
-        echo '<tr>';
+        echo $row['changed'] ? '<tr class="row-changed">' : '<tr>';
         echo '<td>'.$row['sku'].'</td>';
         echo '<td>'.$row['product_id'].'</td>';
         echo '<td>'.htmlspecialchars($row['name']).'</td>';
